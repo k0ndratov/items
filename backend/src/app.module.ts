@@ -15,6 +15,10 @@ import { ItemsModule } from './items/items.module';
       database: process.env.DATABASE_NAME || 'testdb',
       autoLoadModels: true,
       synchronize: true,
+      pool: {
+        max: 20,
+        min: 5,
+      },
     }),
     ItemsModule,
   ],

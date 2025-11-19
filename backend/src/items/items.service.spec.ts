@@ -1,13 +1,15 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { getModelToken } from '@nestjs/sequelize';
+import { getModelToken, getConnectionToken } from '@nestjs/sequelize';
 import { ItemsService } from './items.service';
 import { Item } from './item.model';
 
 describe('ItemsService', () => {
   let service: ItemsService;
 
-  const mockItemModel = {
-    findAndCountAll: jest.fn(),
+  const mockItemModel = {};
+
+  const mockSequelize = {
+    query: jest.fn(),
   };
 
   beforeEach(async () => {
@@ -17,6 +19,10 @@ describe('ItemsService', () => {
         {
           provide: getModelToken(Item),
           useValue: mockItemModel,
+        },
+        {
+          provide: getConnectionToken(),
+          useValue: mockSequelize,
         },
       ],
     }).compile();
@@ -31,29 +37,24 @@ describe('ItemsService', () => {
   describe('findAll', () => {
     it('should return items and total count', async () => {
       const mockItems = [
-        { id: 1, name: 'Item 1' },
-        { id: 2, name: 'Item 2' },
+        { id: 1, name: 'Item 1', created_at: new Date() },
+        { id: 2, name: 'Item 2', created_at: new Date() },
       ];
-      mockItemModel.findAndCountAll.mockResolvedValue({
-        rows: mockItems,
-        count: 2,
-      });
+
+      mockSequelize.query
+        .mockResolvedValueOnce(mockItems)
+        .mockResolvedValueOnce([{ count: '2' }]);
 
       const result = await service.findAll({ limit: 10, offset: 0 });
 
       expect(result).toEqual({ items: mockItems, total: 2 });
-      expect(mockItemModel.findAndCountAll).toHaveBeenCalledWith({
-        limit: 10,
-        offset: 0,
-        order: [['id', 'ASC']],
-      });
+      expect(mockSequelize.query).toHaveBeenCalledTimes(2);
     });
 
     it('should use default values', async () => {
-      mockItemModel.findAndCountAll.mockResolvedValue({
-        rows: [],
-        count: 0,
-      });
+      mockSequelize.query
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ count: '0' }]);
 
       const result = await service.findAll({ limit: 100, offset: 0 });
 
