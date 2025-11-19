@@ -20,17 +20,16 @@ interface Stats {
 }
 
 const loading = ref(false)
-const limit = ref(5000)
+const limit = ref(100)
 const offset = ref(0)
-const requestCount = ref(10)
+const requestCount = ref(100)
 const delay = ref(0)
 const results = ref<RequestResult[]>([])
 const stats = ref<Stats | null>(null)
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-const fetchItems = async (e: Event) => {
-  e.preventDefault()
+const fetchItems = async () => {
   loading.value = true
   results.value = []
   stats.value = null
@@ -38,28 +37,50 @@ const fetchItems = async (e: Event) => {
   let requestResults: RequestResult[] = []
 
   const makeRequest = async (index: number): Promise<RequestResult> => {
-    const start = performance.now()
+    const startMark = `request-start-${index}`
+    const endMark = `request-end-${index}`
+    const measureName = `request-duration-${index}`
+
     try {
+      performance.mark(startMark)
       await axios.get('http://localhost:3000/items', {
         params: {
           limit: limit.value,
           offset: offset.value,
         },
       })
-      const time = performance.now() - start
+      performance.mark(endMark)
+      performance.measure(measureName, startMark, endMark)
+
+      const measure = performance.getEntriesByName(measureName)[0]!
+      const time = measure.duration
+
+      performance.clearMarks(startMark)
+      performance.clearMarks(endMark)
+      performance.clearMeasures(measureName)
+
       return { index, time, success: true }
     } catch {
-      const time = performance.now() - start
+      performance.mark(endMark)
+      performance.measure(measureName, startMark, endMark)
+
+      const measure = performance.getEntriesByName(measureName)[0]!
+      const time = measure.duration
+
+      performance.clearMarks(startMark)
+      performance.clearMarks(endMark)
+      performance.clearMeasures(measureName)
+
       return { index, time, success: false, error: 'Failed' }
     }
   }
 
+  performance.mark('total-start')
+
   if (delay.value === 0) {
-    // Send all requests simultaneously
     const promises = Array.from({ length: requestCount.value }, (_, i) => makeRequest(i + 1))
     requestResults = await Promise.all(promises)
   } else {
-    // Send requests sequentially with delay
     for (let i = 0; i < requestCount.value; i++) {
       const result = await makeRequest(i + 1)
       requestResults.push(result)
@@ -69,6 +90,16 @@ const fetchItems = async (e: Event) => {
       }
     }
   }
+
+  performance.mark('total-end')
+  performance.measure('total-duration', 'total-start', 'total-end')
+
+  const totalMeasure = performance.getEntriesByName('total-duration')[0]!
+  const totalTime = totalMeasure.duration
+
+  performance.clearMarks('total-start')
+  performance.clearMarks('total-end')
+  performance.clearMeasures('total-duration')
 
   results.value = requestResults
 
@@ -82,7 +113,7 @@ const fetchItems = async (e: Event) => {
     avgTime: times.reduce((a, b) => a + b, 0) / times.length,
     minTime: Math.min(...times),
     maxTime: Math.max(...times),
-    totalTime: times.reduce((a, b) => a + b, 0),
+    totalTime,
   }
 
   loading.value = false
@@ -92,7 +123,7 @@ const fetchItems = async (e: Event) => {
 <template>
   <div>
     <h2>Items Request</h2>
-    <form @submit="fetchItems">
+    <form @submit.prevent="fetchItems">
       <div>
         <label for="limit">Limit:</label>
         <input id="limit" v-model.number="limit" type="number" />
@@ -109,8 +140,9 @@ const fetchItems = async (e: Event) => {
         {{ loading ? 'Loading...' : 'Fetch Items' }}
       </button>
     </form>
+
     <div v-if="stats">
-      <h3>Statistics</h3>
+      <h3>Results</h3>
       <table border="1">
         <tbody>
           <tr>
@@ -120,10 +152,6 @@ const fetchItems = async (e: Event) => {
           <tr>
             <td>Successful</td>
             <td>{{ stats.successful }}</td>
-          </tr>
-          <tr>
-            <td>Failed</td>
-            <td>{{ stats.failed }}</td>
           </tr>
           <tr>
             <td>Avg time</td>
@@ -145,7 +173,7 @@ const fetchItems = async (e: Event) => {
       </table>
 
       <details>
-        <summary>Results ({{ results.length }})</summary>
+        <summary>Requests ({{ results.length }})</summary>
         <table border="1">
           <thead>
             <tr>
